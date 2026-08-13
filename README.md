@@ -46,20 +46,21 @@ Los estudiantes a menudo tienen dificultades para encontrar información especí
 
 ## 📦 Módulos del Sistema
 
-### 1️⃣ Módulo de Autenticación (Preparado)
+### 1️⃣ Módulo de Autenticación
 
-**Ubicación:** `backend/app/routers/auth.py`
+**Ubicación:** `backend/app/routers/auth.py`, `backend/app/core/security.py`
 
 **Funcionalidad:**
-- Sistema de login con email y contraseña
-- Validación de credenciales contra Supabase Auth
-- Sesiones persistentes
-- Preparado para implementación futura
+- Login y registro con email y contraseña, validados contra Supabase Auth
+- El panel Vue guarda el access token y lo envía como `Authorization: Bearer <token>` en cada request (ver `frontend/src/stores/auth.js`)
+- Todos los endpoints del CRUD y del chat RAG requieren esta sesión
+- El workflow de n8n (que no puede hacer login interactivo) se autentica en su lugar con un header `X-API-Key` fijo, validado contra la variable de entorno `N8N_API_KEY`
+- El "logout" es del lado del cliente: se descarta el token guardado en el navegador (no hay invalidación de sesión en el servidor)
 
 **Endpoints:**
 ```
-POST /api/auth/login     - Iniciar sesión
-POST /api/auth/logout    - Cerrar sesión
+POST /api/auth/login     - Iniciar sesión, retorna access/refresh token
+POST /api/auth/register  - Registrar un nuevo usuario
 ```
 
 ---
@@ -749,7 +750,7 @@ result = supabase.rpc('match_material_chunks', {
 
 ```bash
 git clone <repository-url>
-cd Proyecto_Final
+cd EduRAG
 ```
 
 ### Paso 2: Configurar Backend
@@ -766,10 +767,10 @@ source venv/bin/activate  # Linux/Mac
 pip install -r requirements.txt
 
 # Configurar variables de entorno
-# Crear archivo .env con:
-SUPABASE_URL=tu_supabase_url
-SUPABASE_KEY=tu_supabase_anon_key
-OPENAI_API_KEY=tu_openai_api_key
+cp .env.example .env
+# Completa .env con tus valores reales (ver la plantilla para la lista
+# completa: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY,
+# OPENAI_API_KEY, N8N_API_KEY si vas a usar el workflow de n8n, etc.)
 ```
 
 ### Paso 3: Configurar Base de Datos
@@ -779,11 +780,11 @@ OPENAI_API_KEY=tu_openai_api_key
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
 ```
-3. Ejecutar scripts SQL en orden:
-```bash
-backend/sql/create_tables.sql
-backend/sql/create_vector_search_function.sql
-```
+3. Crear las tablas y la función de búsqueda vectorial descritas en
+   [🗃️ Esquema de Base de Datos](#-esquema-de-base-de-datos) y
+   [🔍 Función SQL de Búsqueda Vectorial](#-función-sql-de-búsqueda-vectorial)
+   más abajo, ejecutándolas directamente en el SQL Editor de Supabase
+   (este proyecto no versiona un archivo `.sql` de migraciones).
 
 ### Paso 4: Configurar Frontend
 
@@ -793,8 +794,9 @@ cd edurag/frontend
 # Instalar dependencias
 npm install
 
-# Configurar API URL en src/services/api.js
-baseURL: 'http://localhost:8000/api'
+# Configurar variables de entorno
+cp .env.example .env
+# Completa VITE_API_URL con la URL de tu backend
 ```
 
 ### Paso 5: Iniciar Aplicación

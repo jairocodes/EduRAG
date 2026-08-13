@@ -245,8 +245,11 @@ async def process_pdf_file(
             "processing_status": "processing"
         }).eq("id", material_id).execute()
         
-        # Step 1: Extract text
-        text, pdf_metadata = await extract_text_from_pdf(file_path)
+        # Step 1: Extract text (detecta automaticamente si el PDF es
+        # escaneado y usa OCR, o si tiene texto seleccionable y usa
+        # extraccion directa)
+        from app.services.ocr_service import extract_text_smart
+        text, pdf_metadata = await extract_text_smart(file_path)
         
         if not text or len(text.strip()) < 100:
             raise Exception("PDF appears to be empty or contains too little text")
