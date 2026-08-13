@@ -12,7 +12,7 @@
   - `check_ocr_availability()` - Diagnóstico de instalación
 
 ### 2. Backend - Schema SQL
-**Archivo:** `edurag/backend/sql/create_evaluations.sql`
+**Aplicado directamente en Supabase (SQL Editor), no versionado como archivo en el repo**
 - **Propósito:** Estructura de base de datos para evaluaciones
 - **Componentes:**
   - Tabla `material_evaluations` (calificaciones con IA)
@@ -33,16 +33,15 @@
   - `DELETE /api/evaluations/{id}` - Eliminar evaluación
 
 ### 4. n8n Workflow
-**Archivo:** `edurag/n8n_telegram_grading_workflow.json`
+**Archivo:** `edurag/n8n_workflow_optimized.json`
 - **Propósito:** Flujo completo de Telegram a base de datos
 - **Nodos:** 16 nodos (Telegram, HTTP, OpenAI, Code)
 - **Comandos:** /pendientes, /calificar [ID], /help
 
 ### 5. Guía de Configuración
-**Archivo:** `edurag/TELEGRAM_BOT_SETUP.md`
+**Archivo:** `edurag/WORKFLOW_COMPLETE_GUIDE.md`
 - **Propósito:** Documentación completa de setup
-- **Contenido:** 
-  - Instalación de Tesseract OCR
+- **Contenido:**
   - Configuración de Telegram Bot
   - Importación de workflow n8n
   - Troubleshooting
@@ -210,7 +209,6 @@ El sistema evalúa con estos criterios:
 
 ### Git
 ```bash
-cd "C:\Users\admin\Desktop\OCTAVO SEMESTRE\DESARROLLO WEB\EXAMEN FINAL\Proyecto_Final"
 git add .
 git commit -m "feat: Add AI-powered PDF grading system with Telegram bot integration"
 git push origin main
@@ -257,7 +255,7 @@ SELECT * FROM evaluation_summary ORDER BY evaluated_at DESC LIMIT 5;
 ## 📞 Soporte
 
 Si encuentras problemas:
-1. Revisa `TELEGRAM_BOT_SETUP.md` sección Troubleshooting
+1. Revisa `WORKFLOW_COMPLETE_GUIDE.md` sección Troubleshooting
 2. Verifica logs en Render Dashboard
 3. Revisa ejecuciones en n8n
 4. Consulta SQL en Supabase

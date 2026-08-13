@@ -3,14 +3,15 @@ Evaluations Router - Material evaluation system for Telegram bot
 Handles AI-powered grading of student materials
 """
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict
-from decimal import Decimal
 import logging
 from datetime import datetime
 
 from app.core.database import get_supabase_client
+from app.core.security import require_auth
+from app.core.errors import raise_http_error
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -78,74 +79,76 @@ class EvaluationStats(BaseModel):
 @router.get("/pending", response_model=List[PendingMaterial])
 async def get_pending_materials(
     limit: int = 50,
-    course_id: Optional[str] = None
+    course_id: Optional[str] = None,
+    auth=Depends(require_auth)
 ):
     """
     Obtiene materiales pendientes de evaluación
-    
+
+    Llamado por el workflow de n8n (via X-API-Key) para el bot de Telegram.
+
     Args:
         limit: Número máximo de materiales a retornar
         course_id: Filtrar por curso específico (opcional)
-    
+
     Returns:
         Lista de materiales pendientes de calificar
     """
     try:
         supabase = get_supabase_client()
-        
+
         # Query base
         query = supabase.rpc(
             'get_pending_evaluations',
             {'limit_count': limit}
         )
-        
+
         result = query.execute()
-        
+
         # Filtrar por curso si se especifica
         materials = result.data
         if course_id and materials:
             # Necesitamos hacer otra query para filtrar por curso
             materials = [m for m in materials if m.get('course_id') == course_id]
-        
+
         return materials
-        
+
     except Exception as e:
         logger.error(f"Error fetching pending materials: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to fetch pending materials: {str(e)}"
-        )
+        raise_http_error(e, public_message="Failed to fetch pending materials")
 
 
 @router.post("/", response_model=EvaluationResponse, status_code=201)
-async def create_evaluation(evaluation: EvaluationCreate):
+async def create_evaluation(evaluation: EvaluationCreate, auth=Depends(require_auth)):
     """
     Crea una nueva evaluación para un material
-    
+
+    Llamado por el workflow de n8n (via X-API-Key) tras calificar con IA.
+
     Args:
         evaluation: Datos de la evaluación
-    
+
     Returns:
         Evaluación creada
     """
     try:
         supabase = get_supabase_client()
-        
+
         # Verificar que el material existe
         material_check = supabase.table("materials").select("id, title").eq("id", evaluation.material_id).execute()
-        
+
         if not material_check.data:
             raise HTTPException(
                 status_code=404,
                 detail=f"Material with ID {evaluation.material_id} not found"
             )
-        
+
         # Verificar si ya tiene evaluación (opcional: permitir re-evaluación)
         existing = supabase.table("material_evaluations").select("id").eq("material_id", evaluation.material_id).execute()
-        
+
         if existing.data:
             logger.warning(f"Material {evaluation.material_id} already has an evaluation. Creating new one.")
-        
+
         # Crear evaluación
         evaluation_data = {
             "material_id": evaluation.material_id,
@@ -160,79 +163,73 @@ async def create_evaluation(evaluation: EvaluationCreate):
             "pdf_type": evaluation.pdf_type,
             "ocr_confidence": float(evaluation.ocr_confidence) if evaluation.ocr_confidence else None
         }
-        
+
         result = supabase.table("material_evaluations").insert(evaluation_data).execute()
-        
+
         if not result.data:
             raise HTTPException(status_code=500, detail="Failed to create evaluation")
-        
+
         # Actualizar status del material
         supabase.table("materials").update({
             "evaluation_status": "evaluated"
         }).eq("id", evaluation.material_id).execute()
-        
+
         logger.info(f"Created evaluation for material {evaluation.material_id} with score {evaluation.score}")
-        
+
         return result.data[0]
-        
+
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error creating evaluation: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to create evaluation: {str(e)}"
-        )
+        raise_http_error(e, public_message="Failed to create evaluation")
 
 
 @router.get("/material/{material_id}", response_model=EvaluationResponse)
-async def get_material_evaluation(material_id: str):
+async def get_material_evaluation(material_id: str, auth=Depends(require_auth)):
     """
     Obtiene la evaluación de un material específico
-    
+
     Args:
         material_id: ID del material
-    
+
     Returns:
         Evaluación del material
     """
     try:
         supabase = get_supabase_client()
-        
+
         result = supabase.table("material_evaluations").select("*").eq("material_id", material_id).execute()
-        
+
         if not result.data:
             raise HTTPException(
                 status_code=404,
                 detail=f"No evaluation found for material {material_id}"
             )
-        
+
         # Retornar la evaluación más reciente si hay múltiples
         return result.data[-1] if isinstance(result.data, list) else result.data
-        
+
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error fetching evaluation: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to fetch evaluation: {str(e)}"
-        )
+        raise_http_error(e, public_message="Failed to fetch evaluation")
 
 
 @router.get("/stats", response_model=EvaluationStats)
-async def get_evaluation_statistics():
+async def get_evaluation_statistics(auth=Depends(require_auth)):
     """
     Obtiene estadísticas globales de evaluaciones
-    
+
     Returns:
         Estadísticas de evaluaciones
     """
     try:
         supabase = get_supabase_client()
-        
+
         result = supabase.rpc('get_evaluation_stats').execute()
-        
+
         if not result.data:
             # Retornar estadísticas vacías si no hay datos
             return {
@@ -243,56 +240,50 @@ async def get_evaluation_statistics():
                 "avg_coherence": 0.0,
                 "avg_structure": 0.0
             }
-        
+
         return result.data[0] if isinstance(result.data, list) else result.data
-        
+
     except Exception as e:
         logger.error(f"Error fetching statistics: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to fetch statistics: {str(e)}"
-        )
+        raise_http_error(e, public_message="Failed to fetch statistics")
 
 
 @router.delete("/{evaluation_id}", status_code=204)
-async def delete_evaluation(evaluation_id: str):
+async def delete_evaluation(evaluation_id: str, auth=Depends(require_auth)):
     """
     Elimina una evaluación (solo para correcciones)
-    
+
     Args:
         evaluation_id: ID de la evaluación a eliminar
     """
     try:
         supabase = get_supabase_client()
-        
+
         # Obtener material_id antes de eliminar
         eval_data = supabase.table("material_evaluations").select("material_id").eq("id", evaluation_id).execute()
-        
+
         if not eval_data.data:
             raise HTTPException(
                 status_code=404,
                 detail=f"Evaluation {evaluation_id} not found"
             )
-        
+
         material_id = eval_data.data[0]["material_id"]
-        
+
         # Eliminar evaluación
         supabase.table("material_evaluations").delete().eq("id", evaluation_id).execute()
-        
+
         # Actualizar status del material a pending
         supabase.table("materials").update({
             "evaluation_status": "pending"
         }).eq("id", material_id).execute()
-        
+
         logger.info(f"Deleted evaluation {evaluation_id} for material {material_id}")
-        
+
         return Response(status_code=204)
-        
+
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error deleting evaluation: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to delete evaluation: {str(e)}"
-        )
+        raise_http_error(e, public_message="Failed to delete evaluation")

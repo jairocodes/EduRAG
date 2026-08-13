@@ -1,11 +1,41 @@
 import axios from 'axios'
 
+const TOKEN_KEY = 'edurag_access_token'
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000',
   headers: {
     'Content-Type': 'application/json'
   }
 })
+
+// Adjunta el token de sesion (si existe) a cada request
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem(TOKEN_KEY)
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+// Si el backend responde 401, la sesion ya no es valida: se limpia y se
+// redirige al login (evita quedarse con un token muerto en localStorage)
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401 && window.location.pathname !== '/login') {
+      localStorage.removeItem(TOKEN_KEY)
+      localStorage.removeItem('edurag_user')
+      window.location.href = '/login'
+    }
+    return Promise.reject(error)
+  }
+)
+
+export const authAPI = {
+  login: (email, password) => api.post('/api/auth/login', { email, password }),
+  register: (email, password) => api.post('/api/auth/register', { email, password })
+}
 
 export const coursesAPI = {
   getAll: () => api.get('/api/courses'),
@@ -26,8 +56,8 @@ export const materialsAPI = {
 }
 
 export const ragAPI = {
-  query: (question, courseId = null, materialId = null) => api.post('/api/rag/query', { 
-    question, 
+  query: (question, courseId = null, materialId = null) => api.post('/api/rag/query', {
+    question,
     course_id: courseId,
     material_id: materialId
   }),
@@ -36,9 +66,7 @@ export const ragAPI = {
 
 export const analyticsAPI = {
   getStats: () => api.get('/api/analytics/stats'),
-  getDetailed: () => api.get('/api/analytics/detailed'),
-  getCourseActivity: () => api.get('/api/analytics/course-activity'),
-  getStudentProgress: () => api.get('/api/analytics/student-progress')
+  getDetailed: () => api.get('/api/analytics/detailed')
 }
 
 export const studentsAPI = {

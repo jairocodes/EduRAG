@@ -4,9 +4,11 @@ Handles file upload/download from Supabase Storage
 """
 
 import os
+import logging
 from typing import Optional
 from app.core.database import get_supabase_client
 
+logger = logging.getLogger(__name__)
 STORAGE_BUCKET = "course-materials"
 
 
@@ -30,12 +32,12 @@ def ensure_bucket_exists() -> bool:
                 STORAGE_BUCKET,
                 options={"public": False}
             )
-            print(f"✅ Created storage bucket: {STORAGE_BUCKET}")
-        
+            logger.info(f"Created storage bucket: {STORAGE_BUCKET}")
+
         return True
-        
+
     except Exception as e:
-        print(f"❌ Error ensuring bucket exists: {str(e)}")
+        logger.error(f"Error ensuring bucket exists: {str(e)}")
         return False
 
 
@@ -113,7 +115,7 @@ async def delete_pdf_from_storage(storage_path: str) -> bool:
         return True
         
     except Exception as e:
-        print(f"Error deleting file from storage: {str(e)}")
+        logger.error(f"Error deleting file from storage: {str(e)}")
         return False
 
 
@@ -133,5 +135,5 @@ def get_public_url(storage_path: str) -> Optional[str]:
         return url
         
     except Exception as e:
-        print(f"Error getting public URL: {str(e)}")
+        logger.error(f"Error getting public URL: {str(e)}")
         return None
