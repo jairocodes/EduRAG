@@ -8,47 +8,54 @@ services:
     runtime: python
     region: oregon  # Cambia a tu región preferida
     plan: free      # Cambia a "starter" ($7/mes) para always-on
-    
+
     # ⚠️ IMPORTANTE: Root directory apunta al subdirectorio del backend
     rootDir: edurag/backend
-    
+
     # Build configuration
     buildCommand: pip install -r requirements.txt
-    
+
     # Start command - usa $PORT proporcionado por Render
     startCommand: gunicorn main:app --workers 4 --worker-class uvicorn.workers.UvicornWorker --bind 0.0.0.0:$PORT
-    
+
     # Health check
     healthCheckPath: /
-    
+
     # Environment variables
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.0
-      
-      # Database & Storage (Supabase)
+
+      # Database & Storage (Supabase) - deben coincidir con app/core/config.py
       - key: SUPABASE_URL
         sync: false  # Debes configurarlo manualmente en Render dashboard
-      
-      - key: SUPABASE_KEY
+
+      - key: SUPABASE_ANON_KEY
         sync: false  # Debes configurarlo manualmente en Render dashboard
-      
+
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false  # Debes configurarlo manualmente en Render dashboard
+
       # OpenAI API
       - key: OPENAI_API_KEY
         sync: false  # Debes configurarlo manualmente en Render dashboard
-      
+
+      # API key compartida con el workflow de n8n (endpoints de evaluaciones)
+      - key: N8N_API_KEY
+        sync: false  # Debes configurarlo manualmente en Render dashboard
+
       # Optional: Environment indicator
       - key: ENVIRONMENT
         value: production
-    
+
     # Auto-deploy settings
-    autoDeploy: true  # Auto-deploy cuando haya push a master/main
-    
+    autoDeploy: true  # Auto-deploy cuando haya push a main
+
     # Branch to deploy from
-    branch: master  # Cambia a "main" si tu rama principal es main
+    branch: main
 
 # Notas:
-# 1. Este archivo debe estar en la RAÍZ del repositorio (Proyecto_Final/render.yaml)
+# 1. Este archivo debe estar en la RAÍZ del repositorio
 # 2. Las variables marcadas con "sync: false" deben configurarse manualmente en:
 #    https://dashboard.render.com → Tu servicio → Environment
 # 3. Para usar este archivo:

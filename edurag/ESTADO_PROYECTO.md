@@ -15,7 +15,7 @@
 | Backend FastAPI | ✅ Completo | Puerto 8000, auto-reload, CORS configurado |
 | Frontend Vue 3 | ✅ Completo | Puerto 5173, Vite, TailwindCSS |
 | Base de Datos Supabase | ✅ Completo | PostgreSQL con pgvector habilitado |
-| Autenticación | ✅ Completo | Router auth.py, JWT tokens |
+| Autenticación | ✅ Completo | Supabase Auth (login/register), endpoints protegidos, API key dedicada para integraciones automatizadas (n8n) |
 | CRUD Estudiantes | ✅ Completo | Create, Read, Update, Delete |
 | CRUD Cursos | ✅ Completo | Create, Read, Update, Delete |
 | CRUD Materiales | ✅ Completo | **+ Upload PDFs, eliminación** |
