@@ -1,25 +1,6 @@
 <template>
   <div class="min-h-screen bg-gray-50">
-    <!-- Navigation -->
-    <nav class="bg-white shadow-sm">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="flex justify-between h-16">
-          <div class="flex items-center space-x-8">
-            <h1 class="text-2xl font-bold text-blue-600">EduRAG</h1>
-            <div class="hidden md:flex space-x-4">
-              <router-link to="/dashboard" class="px-3 py-2 text-sm font-medium text-gray-700 hover:text-blue-600">Dashboard</router-link>
-              <router-link to="/courses" class="px-3 py-2 text-sm font-medium text-gray-900 hover:text-blue-600">Cursos</router-link>
-              <router-link to="/enrollments" class="px-3 py-2 text-sm font-medium text-gray-700 hover:text-blue-600">Inscripciones</router-link>
-              <router-link to="/chat" class="px-3 py-2 text-sm font-medium text-gray-700 hover:text-blue-600">Chat RAG</router-link>
-              <router-link to="/admin" class="px-3 py-2 text-sm font-medium text-gray-700 hover:text-blue-600">Administración</router-link>
-            </div>
-          </div>
-          <div class="flex items-center">
-            <span class="text-sm text-gray-700">Bienvenido, Usuario Demo</span>
-          </div>
-        </div>
-      </div>
-    </nav>
+    <AppNavbar />
 
     <!-- Main Content -->
     <main class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
@@ -185,6 +166,7 @@
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { coursesAPI } from '@/services/api'
+import AppNavbar from '@/components/AppNavbar.vue'
 import axios from 'axios'
 
 const route = useRoute()

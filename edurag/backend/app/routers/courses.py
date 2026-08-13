@@ -2,12 +2,14 @@
 Courses Router - CRUD operations for courses
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import List, Optional
 import logging
 
 from app.core.database import get_supabase_client
+from app.core.security import require_auth
+from app.core.errors import raise_http_error
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -30,24 +32,26 @@ class CourseUpdate(BaseModel):
 
 
 @router.post("/", response_model=dict)
-async def create_course(course: CourseCreate):
+async def create_course(course: CourseCreate, auth=Depends(require_auth)):
     """Create a new course"""
     try:
         supabase = get_supabase_client()
         result = supabase.table("courses").insert(course.dict()).execute()
-        
+
         if result.data:
             logger.info(f"Course created: {course.code}")
             return {"message": "Course created successfully", "data": result.data[0]}
         else:
             raise HTTPException(status_code=400, detail="Failed to create course")
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error creating course: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)
 
 
 @router.get("/", response_model=List[dict])
-async def get_courses():
+async def get_courses(auth=Depends(require_auth)):
     """Get all courses"""
     try:
         supabase = get_supabase_client()
@@ -55,16 +59,16 @@ async def get_courses():
         return result.data if result.data else []
     except Exception as e:
         logger.error(f"Error fetching courses: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)
 
 
 @router.get("/{course_id}", response_model=dict)
-async def get_course(course_id: str):
+async def get_course(course_id: str, auth=Depends(require_auth)):
     """Get a specific course"""
     try:
         supabase = get_supabase_client()
         result = supabase.table("courses").select("*").eq("id", course_id).execute()
-        
+
         if result.data:
             return result.data[0]
         else:
@@ -73,11 +77,11 @@ async def get_course(course_id: str):
         raise
     except Exception as e:
         logger.error(f"Error fetching course: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)
 
 
 @router.get("/{course_id}/materials", response_model=List[dict])
-async def get_course_materials(course_id: str):
+async def get_course_materials(course_id: str, auth=Depends(require_auth)):
     """Get all materials for a course"""
     try:
         supabase = get_supabase_client()
@@ -85,18 +89,18 @@ async def get_course_materials(course_id: str):
         return result.data if result.data else []
     except Exception as e:
         logger.error(f"Error fetching course materials: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)
 
 
 @router.put("/{course_id}", response_model=dict)
-async def update_course(course_id: str, course: CourseUpdate):
+async def update_course(course_id: str, course: CourseUpdate, auth=Depends(require_auth)):
     """Update a course"""
     try:
         supabase = get_supabase_client()
         update_data = {k: v for k, v in course.dict(exclude_unset=True).items()}
-        
+
         result = supabase.table("courses").update(update_data).eq("id", course_id).execute()
-        
+
         if result.data:
             logger.info(f"Course updated: {course_id}")
             return {"message": "Course updated successfully", "data": result.data[0]}
@@ -106,16 +110,16 @@ async def update_course(course_id: str, course: CourseUpdate):
         raise
     except Exception as e:
         logger.error(f"Error updating course: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)
 
 
 @router.delete("/{course_id}", response_model=dict)
-async def delete_course(course_id: str):
+async def delete_course(course_id: str, auth=Depends(require_auth)):
     """Delete a course"""
     try:
         supabase = get_supabase_client()
         result = supabase.table("courses").delete().eq("id", course_id).execute()
-        
+
         if result.data:
             logger.info(f"Course deleted: {course_id}")
             return {"message": "Course deleted successfully"}
@@ -125,4 +129,4 @@ async def delete_course(course_id: str):
         raise
     except Exception as e:
         logger.error(f"Error deleting course: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)
