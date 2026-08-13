@@ -2,7 +2,7 @@
 RAG Router - Retrieval Augmented Generation with Vector Search
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional, List
 from openai import AsyncOpenAI
@@ -10,6 +10,7 @@ import logging
 
 from app.core.database import get_supabase_client
 from app.core.config import settings
+from app.core.security import require_auth
 from app.services.pdf_processor import generate_embeddings
 
 router = APIRouter()
@@ -181,7 +182,7 @@ Fuentes disponibles:
 
 
 @router.post("/query", response_model=dict)
-async def query_materials(request: QueryRequest):
+async def query_materials(request: QueryRequest, auth=Depends(require_auth)):
     """
     Query materials using vector similarity search + OpenAI
     

@@ -117,7 +117,7 @@
     {
       "parameters": {
         "method": "GET",
-        "url": "https://edurag-zpil.onrender.com/api/evaluations/pending",
+        "url": "={{ $env.BACKEND_BASE_URL }}/api/evaluations/pending",
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
@@ -127,7 +127,16 @@
             }
           ]
         },
-        "options": {}
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.N8N_API_KEY }}"
+            }
+          ]
+        }
       },
       "name": "Get Pending",
       "type": "n8n-nodes-base.httpRequest",
@@ -153,7 +162,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ===== DOWNLOAD + PREPARE AI CONTEXT =====\nconst materialId = $('Smart Router').first().json.materialId;\nconst chatId = $('Smart Router').first().json.chatId;\n\n// Hacer request al backend para obtener info del material\nconst materialResponse = await this.helpers.httpRequest({\n  method: 'GET',\n  url: `https://edurag-zpil.onrender.com/api/materials/${materialId}`,\n  json: true\n});\n\nif (!materialResponse) {\n  return {\n    json: {\n      chatId: chatId,\n      message: '❌ Material no encontrado',\n      error: true\n    }\n  };\n}\n\n// Preparar contexto para IA\nconst materialContext = `\nTítulo: ${materialResponse.title}\nTipo: ${materialResponse.material_type || 'PDF'}\nCurso: ${materialResponse.course?.name || 'No especificado'}\nDescripción: ${materialResponse.description || 'Sin descripción'}\n\nNOTA: Evaluación basada en metadata. \nPara evaluación completa implementar extracción de texto PDF.\n`;\n\nreturn {\n  json: {\n    chatId: chatId,\n    materialId: materialId,\n    materialTitle: materialResponse.title,\n    materialContext: materialContext\n  }\n};"
+        "jsCode": "// ===== DOWNLOAD + PREPARE AI CONTEXT =====\nconst materialId = $('Smart Router').first().json.materialId;\nconst chatId = $('Smart Router').first().json.chatId;\n\n// Hacer request al backend para obtener info del material\nconst materialResponse = await this.helpers.httpRequest({\n  method: 'GET',\n  url: `${$env.BACKEND_BASE_URL}/api/materials/${materialId}`,\n  headers: { 'X-API-Key': $env.N8N_API_KEY },\n  json: true\n});\n\nif (!materialResponse) {\n  return {\n    json: {\n      chatId: chatId,\n      message: '❌ Material no encontrado',\n      error: true\n    }\n  };\n}\n\n// Preparar contexto para IA\nconst materialContext = `\nTítulo: ${materialResponse.title}\nTipo: ${materialResponse.material_type || 'PDF'}\nCurso: ${materialResponse.course?.name || 'No especificado'}\nDescripción: ${materialResponse.description || 'Sin descripción'}\n\nNOTA: Evaluación basada en metadata. \nPara evaluación completa implementar extracción de texto PDF.\n`;\n\nreturn {\n  json: {\n    chatId: chatId,\n    materialId: materialId,\n    materialTitle: materialResponse.title,\n    materialContext: materialContext\n  }\n};"
       },
       "name": "Fetch & Prepare",
       "type": "n8n-nodes-base.code",
@@ -197,7 +206,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ===== PARSE + SAVE + FORMAT COMBINADO =====\nconst aiResponse = $input.first().json.message.content;\nconst context = $('Fetch & Prepare').first().json;\nconst username = $('Smart Router').first().json.username;\n\n// 1. PARSEAR respuesta de IA\nlet evaluation;\ntry {\n  let clean = aiResponse.trim().replace(/```json\\n?/g, '').replace(/```/g, '');\n  evaluation = JSON.parse(clean);\n  \n  // Validar rangos\n  evaluation.score = Math.max(0, Math.min(10, evaluation.score || 5));\n  evaluation.coherence_score = Math.max(0, Math.min(10, evaluation.coherence_score || 5));\n  evaluation.structure_score = Math.max(0, Math.min(10, evaluation.structure_score || 5));\n  \n  if (!Array.isArray(evaluation.strengths)) evaluation.strengths = ['Error en parseo'];\n  if (!Array.isArray(evaluation.improvements)) evaluation.improvements = ['Revisar respuesta'];\n  \n} catch (error) {\n  console.error('Parse error:', error);\n  evaluation = {\n    score: 5.0,\n    coherence_score: 5.0,\n    structure_score: 5.0,\n    strengths: ['Error al parsear respuesta de IA'],\n    improvements: ['Verificar configuración']\n  };\n}\n\n// 2. GUARDAR en base de datos\ntry {\n  await this.helpers.httpRequest({\n    method: 'POST',\n    url: 'https://edurag-zpil.onrender.com/api/evaluations',\n    body: {\n      material_id: context.materialId,\n      evaluated_by: username,\n      score: evaluation.score,\n      coherence_score: evaluation.coherence_score,\n      structure_score: evaluation.structure_score,\n      strengths: evaluation.strengths,\n      improvements: evaluation.improvements,\n      ai_model: 'gpt-4o-mini',\n      ai_analysis: evaluation,\n      pdf_type: 'metadata_only'\n    },\n    json: true\n  });\n} catch (saveError) {\n  console.error('Error guardando:', saveError);\n}\n\n// 3. FORMATEAR respuesta\nconst emoji = evaluation.score >= 9 ? '🌟' : evaluation.score >= 7 ? '✅' : evaluation.score >= 5 ? '⚠️' : '❌';\n\nconst message = `${emoji} *Calificación Completada*\\n\\n` +\n  `📄 *${context.materialTitle}*\\n\\n` +\n  `📊 *CALIFICACIÓN FINAL: ${evaluation.score.toFixed(1)}/10*\\n\\n` +\n  `*Desglose:*\\n` +\n  `• Coherencia: ${evaluation.coherence_score.toFixed(1)}/10\\n` +\n  `• Estructura: ${evaluation.structure_score.toFixed(1)}/10\\n\\n` +\n  `💪 *Fortalezas:*\\n` +\n  evaluation.strengths.slice(0, 4).map((s, i) => `${i+1}. ${s}`).join('\\n') + '\\n\\n' +\n  `📈 *Mejoras:*\\n` +\n  evaluation.improvements.slice(0, 4).map((s, i) => `${i+1}. ${s}`).join('\\n') + '\\n\\n' +\n  `🤖 _Evaluado con IA por @${username}_`;\n\nreturn {\n  json: {\n    chatId: context.chatId,\n    message: message\n  }\n};"
+        "jsCode": "// ===== PARSE + SAVE + FORMAT COMBINADO =====\nconst aiResponse = $input.first().json.message.content;\nconst context = $('Fetch & Prepare').first().json;\nconst username = $('Smart Router').first().json.username;\n\n// 1. PARSEAR respuesta de IA\nlet evaluation;\ntry {\n  let clean = aiResponse.trim().replace(/```json\\n?/g, '').replace(/```/g, '');\n  evaluation = JSON.parse(clean);\n  \n  // Validar rangos\n  evaluation.score = Math.max(0, Math.min(10, evaluation.score || 5));\n  evaluation.coherence_score = Math.max(0, Math.min(10, evaluation.coherence_score || 5));\n  evaluation.structure_score = Math.max(0, Math.min(10, evaluation.structure_score || 5));\n  \n  if (!Array.isArray(evaluation.strengths)) evaluation.strengths = ['Error en parseo'];\n  if (!Array.isArray(evaluation.improvements)) evaluation.improvements = ['Revisar respuesta'];\n  \n} catch (error) {\n  console.error('Parse error:', error);\n  evaluation = {\n    score: 5.0,\n    coherence_score: 5.0,\n    structure_score: 5.0,\n    strengths: ['Error al parsear respuesta de IA'],\n    improvements: ['Verificar configuración']\n  };\n}\n\n// 2. GUARDAR en base de datos\ntry {\n  await this.helpers.httpRequest({\n    method: 'POST',\n    url: `${$env.BACKEND_BASE_URL}/api/evaluations`,\n    headers: { 'X-API-Key': $env.N8N_API_KEY },\n    body: {\n      material_id: context.materialId,\n      evaluated_by: username,\n      score: evaluation.score,\n      coherence_score: evaluation.coherence_score,\n      structure_score: evaluation.structure_score,\n      strengths: evaluation.strengths,\n      improvements: evaluation.improvements,\n      ai_model: 'gpt-4o-mini',\n      ai_analysis: evaluation,\n      pdf_type: 'metadata_only'\n    },\n    json: true\n  });\n} catch (saveError) {\n  console.error('Error guardando:', saveError);\n}\n\n// 3. FORMATEAR respuesta\nconst emoji = evaluation.score >= 9 ? '🌟' : evaluation.score >= 7 ? '✅' : evaluation.score >= 5 ? '⚠️' : '❌';\n\nconst message = `${emoji} *Calificación Completada*\\n\\n` +\n  `📄 *${context.materialTitle}*\\n\\n` +\n  `📊 *CALIFICACIÓN FINAL: ${evaluation.score.toFixed(1)}/10*\\n\\n` +\n  `*Desglose:*\\n` +\n  `• Coherencia: ${evaluation.coherence_score.toFixed(1)}/10\\n` +\n  `• Estructura: ${evaluation.structure_score.toFixed(1)}/10\\n\\n` +\n  `💪 *Fortalezas:*\\n` +\n  evaluation.strengths.slice(0, 4).map((s, i) => `${i+1}. ${s}`).join('\\n') + '\\n\\n' +\n  `📈 *Mejoras:*\\n` +\n  evaluation.improvements.slice(0, 4).map((s, i) => `${i+1}. ${s}`).join('\\n') + '\\n\\n' +\n  `🤖 _Evaluado con IA por @${username}_`;\n\nreturn {\n  json: {\n    chatId: context.chatId,\n    message: message\n  }\n};"
       },
       "name": "Process & Save",
       "type": "n8n-nodes-base.code",

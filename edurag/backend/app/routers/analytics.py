@@ -2,9 +2,10 @@
 Analytics Router - System analytics and statistics
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from ..core.database import get_supabase_client
-from datetime import datetime, timedelta
+from ..core.security import require_auth
+from ..core.errors import raise_http_error
 import logging
 
 router = APIRouter()
@@ -12,17 +13,17 @@ logger = logging.getLogger(__name__)
 
 
 @router.get("/stats", response_model=dict)
-async def get_stats():
+async def get_stats(auth=Depends(require_auth)):
     """Get system statistics"""
     try:
         supabase = get_supabase_client()
-        
+
         # Get counts from each table
         courses = supabase.table("courses").select("*", count="exact").execute()
         students = supabase.table("students").select("*", count="exact").execute()
         materials = supabase.table("materials").select("*", count="exact").execute()
         enrollments = supabase.table("enrollments").select("*", count="exact").execute()
-        
+
         return {
             "courses": courses.count or 0,
             "students": students.count or 0,
@@ -40,36 +41,36 @@ async def get_stats():
 
 
 @router.get("/detailed", response_model=dict)
-async def get_detailed_analytics():
+async def get_detailed_analytics(auth=Depends(require_auth)):
     """Get detailed analytics for dashboard"""
     try:
         supabase = get_supabase_client()
-        
+
         # Get all data
         courses_result = supabase.table("courses").select("*").execute()
         students_result = supabase.table("students").select("*").execute()
         materials_result = supabase.table("materials").select("*, courses(code, name)").execute()
         enrollments_result = supabase.table("enrollments").select("*, students(name, email), courses(code, name)").execute()
-        
+
         courses = courses_result.data or []
         students = students_result.data or []
         materials = materials_result.data or []
         enrollments = enrollments_result.data or []
-        
+
         # Calculate materials per course
         materials_by_course = {}
         for material in materials:
             course_id = material.get('course_id')
             if course_id:
                 materials_by_course[course_id] = materials_by_course.get(course_id, 0) + 1
-        
+
         # Calculate enrollments per course
         enrollments_by_course = {}
         for enrollment in enrollments:
             course_id = enrollment.get('course_id')
             if course_id:
                 enrollments_by_course[course_id] = enrollments_by_course.get(course_id, 0) + 1
-        
+
         # Build course statistics
         course_stats = []
         for course in courses:
@@ -81,10 +82,10 @@ async def get_detailed_analytics():
                 'materials_count': materials_by_course.get(course_id, 0),
                 'enrollments_count': enrollments_by_course.get(course_id, 0)
             })
-        
+
         # Sort by popularity (enrollments)
         course_stats.sort(key=lambda x: x['enrollments_count'], reverse=True)
-        
+
         # Calculate enrollments by cohort
         enrollments_by_cohort = {}
         for enrollment in enrollments:
@@ -92,7 +93,7 @@ async def get_detailed_analytics():
             if student:
                 cohort = student.get('cohort', 'Sin cohorte')
                 enrollments_by_cohort[cohort] = enrollments_by_cohort.get(cohort, 0) + 1
-        
+
         # Calculate enrollments by status
         # Note: Database uses English values (active, inactive, completed)
         enrollments_by_status = {
@@ -100,27 +101,27 @@ async def get_detailed_analytics():
             'inactivo': 0,
             'completado': 0
         }
-        
+
         # Map English database values to Spanish keys for frontend
         status_map = {
             'active': 'activo',
             'inactive': 'inactivo',
             'completed': 'completado'
         }
-        
+
         for enrollment in enrollments:
             db_status = enrollment.get('status', 'active')
             # Convert English to Spanish
             spanish_status = status_map.get(db_status, 'activo')
             enrollments_by_status[spanish_status] = enrollments_by_status.get(spanish_status, 0) + 1
-        
+
         # Recent activity (last 10 enrollments)
         recent_enrollments = sorted(
             enrollments,
             key=lambda x: x.get('enrollment_date', ''),
             reverse=True
         )[:10]
-        
+
         recent_activity = []
         for enrollment in recent_enrollments:
             student = enrollment.get('students', {})
@@ -132,7 +133,7 @@ async def get_detailed_analytics():
                 'date': enrollment.get('enrollment_date'),
                 'status': enrollment.get('status', 'activo')
             })
-        
+
         return {
             'overview': {
                 'total_courses': len(courses),
@@ -148,7 +149,7 @@ async def get_detailed_analytics():
             'enrollments_by_status': enrollments_by_status,
             'recent_activity': recent_activity
         }
-        
+
     except Exception as e:
         logger.error(f"Error getting detailed analytics: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)

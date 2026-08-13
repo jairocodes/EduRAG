@@ -12,8 +12,7 @@ import time
 
 from app.core.config import settings
 from app.core.database import init_db, close_db
-from app.routers import auth, materials, analytics, students, courses, enrollments, evaluations
-from app.routers import rag_vector as rag  # Use vector-based RAG
+from app.routers import auth, materials, analytics, students, courses, enrollments, evaluations, rag_vector
 
 # Configure logging
 logging.basicConfig(
@@ -59,7 +58,7 @@ app.include_router(students.router, prefix="/api/students", tags=["Students"])
 app.include_router(courses.router, prefix="/api/courses", tags=["Courses"])
 app.include_router(enrollments.router, prefix="/api/enrollments", tags=["Enrollments"])
 app.include_router(materials.router, prefix="/api/materials", tags=["Materials"])
-app.include_router(rag.router, prefix="/api/rag", tags=["RAG"])
+app.include_router(rag_vector.router, prefix="/api/rag", tags=["RAG"])
 app.include_router(analytics.router, prefix="/api/analytics", tags=["Analytics"])
 app.include_router(evaluations.router, prefix="/api/evaluations", tags=["Evaluations"])
 

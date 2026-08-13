@@ -19,8 +19,10 @@ except ImportError:
     logging.warning("OCR dependencies not installed. Scanned PDF support disabled.")
 
 import pdfplumber
+import tiktoken
 
 logger = logging.getLogger(__name__)
+_encoding = tiktoken.get_encoding("cl100k_base")
 
 
 def is_scanned_pdf(file_path: str, sample_pages: int = 3) -> bool:
@@ -119,6 +121,7 @@ async def extract_text_with_ocr(file_path: str) -> Tuple[str, Dict]:
         
         full_text = "".join(text_content)
         metadata["total_chars"] = len(full_text)
+        metadata["total_tokens"] = len(_encoding.encode(full_text))
         metadata["avg_confidence"] = round(
             sum(p["confidence"] for p in metadata["ocr_confidence"]) / len(metadata["ocr_confidence"])
             if metadata["ocr_confidence"] else 0,
