@@ -2,7 +2,7 @@
 Materials Router - Manage course materials with PDF upload support
 """
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks
 from pydantic import BaseModel
 from typing import List, Optional
 import logging
@@ -11,6 +11,8 @@ import os
 import uuid
 
 from app.core.database import get_supabase_client
+from app.core.security import require_auth
+from app.core.errors import raise_http_error
 from app.services.pdf_processor import process_pdf_file, delete_material_chunks
 from app.services.storage import upload_pdf_to_storage, delete_pdf_from_storage
 
@@ -32,18 +34,18 @@ async def process_pdf_background(file_path: str, material_id: str, storage_path:
     """Background task to process PDF after upload"""
     try:
         logger.info(f"Starting background PDF processing for material {material_id}")
-        
+
         # Process PDF: extract, chunk, embed, store
         result = await process_pdf_file(file_path, material_id)
-        
+
         logger.info(f"PDF processing completed: {result['chunks_created']} chunks created")
-        
+
         # Update material with storage path
         supabase = get_supabase_client()
         supabase.table("materials").update({
             "file_url": storage_path
         }).eq("id", material_id).execute()
-        
+
     except Exception as e:
         logger.error(f"Background PDF processing failed: {str(e)}")
     finally:
@@ -58,11 +60,12 @@ async def upload_pdf_material(
     file: UploadFile = File(...),
     title: str = Form(...),
     course_id: str = Form(...),
-    author: Optional[str] = Form(None)
+    author: Optional[str] = Form(None),
+    auth=Depends(require_auth)
 ):
     """
     Upload a PDF material and process it automatically
-    
+
     Steps:
     1. Validate PDF file
     2. Create material record
@@ -71,20 +74,20 @@ async def upload_pdf_material(
     5. Chunk text (500 tokens, 50 overlap)
     6. Generate embeddings
     7. Store chunks in database
-    
+
     Processing happens in background, returns immediately
     """
     try:
         # Validate file type
         if not file.filename.lower().endswith('.pdf'):
             raise HTTPException(status_code=400, detail="Only PDF files are allowed")
-        
+
         if not file.content_type == 'application/pdf':
             raise HTTPException(status_code=400, detail="Invalid file type")
-        
+
         # Read file content
         file_content = await file.read()
-        
+
         # Validate file size (max 50MB)
         max_size = 50 * 1024 * 1024  # 50MB in bytes
         if len(file_content) > max_size:
@@ -92,14 +95,14 @@ async def upload_pdf_material(
                 status_code=400,
                 detail=f"File too large. Maximum size is 50MB, got {len(file_content) / 1024 / 1024:.2f}MB"
             )
-        
+
         if len(file_content) == 0:
             raise HTTPException(status_code=400, detail="Empty file")
-        
+
         # Create material record
         supabase = get_supabase_client()
         material_id = str(uuid.uuid4())
-        
+
         material_data = {
             "id": material_id,
             "title": title,
@@ -109,20 +112,20 @@ async def upload_pdf_material(
             "processing_status": "pending",
             "chunks_count": 0
         }
-        
+
         result = supabase.table("materials").insert(material_data).execute()
-        
+
         if not result.data:
             raise HTTPException(status_code=400, detail="Failed to create material record")
-        
+
         # Upload to Supabase Storage
         storage_path = await upload_pdf_to_storage(file_content, file.filename, material_id)
-        
+
         # Save to temporary file for processing
         temp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
         temp_file.write(file_content)
         temp_file.close()
-        
+
         # Schedule background processing
         background_tasks.add_task(
             process_pdf_background,
@@ -130,9 +133,9 @@ async def upload_pdf_material(
             material_id,
             storage_path
         )
-        
+
         logger.info(f"PDF uploaded successfully: {title} (material_id: {material_id})")
-        
+
         return {
             "message": "PDF uploaded successfully. Processing in background...",
             "material_id": material_id,
@@ -140,33 +143,35 @@ async def upload_pdf_material(
             "file_size_mb": round(len(file_content) / 1024 / 1024, 2),
             "status": "processing"
         }
-        
+
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error uploading PDF: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Upload failed: {str(e)}")
+        raise_http_error(e, public_message="Upload failed")
 
 
 @router.post("/", response_model=dict)
-async def create_material(material: MaterialCreate):
+async def create_material(material: MaterialCreate, auth=Depends(require_auth)):
     """Create a new material (manual text entry - legacy)"""
     try:
         supabase = get_supabase_client()
         result = supabase.table("materials").insert(material.dict()).execute()
-        
+
         if result.data:
             logger.info(f"Material created: {material.title}")
             return {"message": "Material created successfully", "data": result.data[0]}
         else:
             raise HTTPException(status_code=400, detail="Failed to create material")
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error creating material: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)
 
 
 @router.get("/", response_model=List[dict])
-async def get_materials():
+async def get_materials(auth=Depends(require_auth)):
     """Get all materials"""
     try:
         supabase = get_supabase_client()
@@ -174,16 +179,20 @@ async def get_materials():
         return result.data if result.data else []
     except Exception as e:
         logger.error(f"Error fetching materials: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)
 
 
 @router.get("/{material_id}", response_model=dict)
-async def get_material(material_id: str):
-    """Get a specific material with processing status"""
+async def get_material(material_id: str, auth=Depends(require_auth)):
+    """Get a specific material with processing status.
+
+    Usado tanto por el panel (sesion de usuario) como por el workflow de
+    n8n (X-API-Key) para obtener metadata antes de evaluar un material.
+    """
     try:
         supabase = get_supabase_client()
         result = supabase.table("materials").select("*").eq("id", material_id).execute()
-        
+
         if result.data:
             return result.data[0]
         else:
@@ -192,87 +201,88 @@ async def get_material(material_id: str):
         raise
     except Exception as e:
         logger.error(f"Error fetching material: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)
 
 
 @router.delete("/{material_id}", response_model=dict)
-async def delete_material(material_id: str):
+async def delete_material(material_id: str, auth=Depends(require_auth)):
     """Delete a material and all its chunks"""
     try:
         supabase = get_supabase_client()
-        
+
         # Get material to find storage path
         material_result = supabase.table("materials").select("*").eq("id", material_id).execute()
-        
+
         if not material_result.data:
             raise HTTPException(status_code=404, detail="Material not found")
-        
+
         material = material_result.data[0]
-        
+
         # Delete chunks (CASCADE should handle this, but being explicit)
         try:
             await delete_material_chunks(material_id)
         except Exception as e:
             logger.warning(f"Error deleting chunks: {e}")
-        
+
         # Delete from storage if exists
         if material.get("file_url"):
             try:
                 await delete_pdf_from_storage(material["file_url"])
             except Exception as e:
                 logger.warning(f"Error deleting from storage: {e}")
-        
+
         # Delete material record
         supabase.table("materials").delete().eq("id", material_id).execute()
-        
+
         logger.info(f"Material deleted: {material_id}")
         return {"message": "Material deleted successfully"}
-        
+
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error deleting material: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)
 
 
 @router.get("/{material_id}/download")
-async def download_material_pdf(material_id: str):
+async def download_material_pdf(material_id: str, auth=Depends(require_auth)):
     """
     Descarga el archivo PDF de un material desde Supabase Storage
-    
+
     Args:
         material_id: ID del material
-    
+
     Returns:
         Archivo PDF para descargar
-    
-    Este endpoint es usado por n8n para obtener PDFs y procesarlos con OCR
+
+    Este endpoint es usado por n8n (via X-API-Key) para obtener PDFs y
+    procesarlos con OCR, ademas del panel de administracion.
     """
     try:
         from fastapi.responses import StreamingResponse
         import io
-        
+
         supabase = get_supabase_client()
-        
+
         # Obtener información del material
         material_result = supabase.table("materials").select("*").eq("id", material_id).execute()
-        
+
         if not material_result.data:
             raise HTTPException(status_code=404, detail="Material not found")
-        
+
         material = material_result.data[0]
         file_url = material.get("file_url")
-        
+
         if not file_url:
             raise HTTPException(
                 status_code=404,
                 detail="Material does not have an associated PDF file"
             )
-        
+
         # Extraer el path del storage desde la URL
         # file_url formato: "https://xxx.supabase.co/storage/v1/object/public/course-materials/path/to/file.pdf"
         # o simplemente: "course-materials/path/to/file.pdf"
-        
+
         if file_url.startswith("http"):
             # Extraer path después de bucket name
             parts = file_url.split("/course-materials/")
@@ -282,17 +292,17 @@ async def download_material_pdf(material_id: str):
         else:
             # Ya es un path relativo
             storage_path = file_url.replace("course-materials/", "")
-        
+
         # Descargar archivo desde Supabase Storage
         try:
             file_data = supabase.storage.from_("course-materials").download(storage_path)
-            
+
             if not file_data:
                 raise HTTPException(
                     status_code=404,
                     detail="PDF file not found in storage"
                 )
-            
+
             # Retornar como streaming response
             return StreamingResponse(
                 io.BytesIO(file_data),
@@ -301,16 +311,15 @@ async def download_material_pdf(material_id: str):
                     "Content-Disposition": f'attachment; filename="{material.get("title", "material")}.pdf"'
                 }
             )
-            
+
+        except HTTPException:
+            raise
         except Exception as storage_error:
             logger.error(f"Error downloading from storage: {str(storage_error)}")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to download PDF from storage: {str(storage_error)}"
-            )
-        
+            raise_http_error(storage_error, public_message="Failed to download PDF from storage")
+
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error in download endpoint: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise_http_error(e)

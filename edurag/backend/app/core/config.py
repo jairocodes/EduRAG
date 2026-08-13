@@ -3,40 +3,41 @@ Configuration settings for EduRAG Backend
 """
 
 from pydantic_settings import BaseSettings
-from typing import List
+from typing import List, Optional
 
 
 class Settings(BaseSettings):
     """Application settings"""
-    
+
     # App settings
     APP_NAME: str = "EduRAG"
     APP_VERSION: str = "1.0.0"
     ENVIRONMENT: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
     LOG_LEVEL: str = "INFO"
-    
+
     # CORS settings - will be parsed from comma-separated string
-    # 🔧 CONFIGURACIÓN CORS PARA PRODUCCIÓN
     # En desarrollo: http://localhost:5173,http://localhost:3000
-    # En producción: URL de Vercel configurada
-    # También puedes configurarlo vía variable de entorno CORS_ORIGINS en Render
-    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000,https://edu-rag-pc2d.vercel.app"
-    # ✅ CORS configurado para permitir:
-    # - Desarrollo local: localhost:5173, localhost:3000
-    # - Producción Vercel: edu-rag-pc2d.vercel.app
+    # En producción: configura la variable de entorno CORS_ORIGINS en Render
+    # con la URL real del frontend (Vercel, etc.)
     # ⚠️ NOTA: NO uses barra diagonal (/) al final de las URLs
-    
+    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
+
     @property
     def cors_origins_list(self) -> List[str]:
         """Parse CORS_ORIGINS string into list"""
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",")]
-    
+
     # Supabase settings
     SUPABASE_URL: str
     SUPABASE_ANON_KEY: str
     SUPABASE_SERVICE_ROLE_KEY: str
-    
+
+    # API key para integraciones automatizadas sin sesion de usuario (n8n)
+    # Se envia en el header X-API-Key. Si no se configura, esas integraciones
+    # quedan deshabilitadas (no hay valor por defecto por seguridad).
+    N8N_API_KEY: Optional[str] = None
+
     # OpenAI settings
     OPENAI_API_KEY: str
     OPENAI_MODEL: str = "gpt-4o-mini"
